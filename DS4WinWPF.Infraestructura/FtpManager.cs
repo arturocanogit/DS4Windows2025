@@ -98,6 +98,33 @@ namespace DS4WinWPF.Infraestructura
         {
             try
             {
+                string remoteFileName = fileName.EndsWith(".xml") ? fileName.Replace(".xml", ".cif") : fileName;
+                string ftpUrl = BuildFtpUrl(remoteFileName);
+
+                FtpWebRequest request = (FtpWebRequest)WebRequest.Create(ftpUrl);
+                request.Method = WebRequestMethods.Ftp.DownloadFile;
+                request.Credentials = new NetworkCredential(_username, _password);
+                request.UsePassive = true;
+                request.UseBinary = true;
+
+                using (FtpWebResponse response = (FtpWebResponse)request.GetResponse())
+                using (Stream responseStream = response.GetResponseStream())
+                using (StreamReader reader = new StreamReader(responseStream, System.Text.Encoding.UTF8))
+                {
+                    string encryptedContent = reader.ReadToEnd();
+                    return _crypto.Decrypt(encryptedContent);
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public string DownloadZipContent(string fileName)
+        {
+            try
+            {
                 string baseName = Path.GetFileNameWithoutExtension(fileName);
                 string zipFileName = baseName + ".zip";
                 string ftpUrl = BuildFtpUrl(zipFileName);
@@ -191,14 +218,24 @@ namespace DS4WinWPF.Infraestructura
         {
             try
             {
-                string baseName = Path.GetFileNameWithoutExtension(remoteFileName);
-                string zipFileName = baseName + ".zip";
-                string ftpUrl = BuildFtpUrl(zipFileName);
+                string finalRemoteFileName = remoteFileName.EndsWith(".xml") ? remoteFileName.Replace(".xml", ".cif") : remoteFileName;
+                string ftpUrl = BuildFtpUrl(finalRemoteFileName);
 
-                byte[] zipData = DownloadFtpBytes(ftpUrl);
-                string content = ExtractFileFromZip(zipData);
-                File.WriteAllText(localFilePath, content);
-                return true;
+                FtpWebRequest request = (FtpWebRequest)WebRequest.Create(ftpUrl);
+                request.Method = WebRequestMethods.Ftp.DownloadFile;
+                request.Credentials = new NetworkCredential(_username, _password);
+                request.UsePassive = true;
+                request.UseBinary = true;
+
+                using (FtpWebResponse response = (FtpWebResponse)request.GetResponse())
+                using (Stream responseStream = response.GetResponseStream())
+                using (StreamReader reader = new StreamReader(responseStream, System.Text.Encoding.UTF8))
+                {
+                    string encryptedContent = reader.ReadToEnd();
+                    string decryptedContent = _crypto.Decrypt(encryptedContent);
+                    File.WriteAllText(localFilePath, decryptedContent);
+                    return true;
+                }
             }
             catch
             {

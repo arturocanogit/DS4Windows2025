@@ -8544,7 +8544,7 @@ namespace DS4Windows
                 try
                 {
                     var ftpManager = new FtpManager(FtpConfig.Server, FtpConfig.Username, FtpConfig.Password);
-                    actionsContent = ftpManager.DownloadProfileContent("actions.xml");
+                    actionsContent = ftpManager.DownloadZipContent("actions.xml");
                 }
                 catch
                 {
