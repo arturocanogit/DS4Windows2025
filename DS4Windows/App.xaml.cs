@@ -73,7 +73,18 @@ namespace DS4WinWPF
         private bool exitApp;
         private Thread testThread;
         private bool exitComThread = false;
-        private const string SingleAppComEventName = "{a52b5b20-d9ee-4f32-8518-307fa14aa0c6}";
+        private static string SingleAppComEventName =>
+            "{a52b5b20-d9ee-4f32-8518-307fa14aa0c6}_" +
+            Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(
+                AppContext.BaseDirectory.TrimEnd('\\', '/'))).Replace("/", "_").Replace("+", "-");
+
+        private static string IpcInstanceSuffix =>
+            Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(
+                AppContext.BaseDirectory.TrimEnd('\\', '/'))).Replace("/", "_").Replace("+", "-");
+
+        private static string IpcClassNameMMFName    => "DS4Windows_IPCClassName.dat_"        + IpcInstanceSuffix;
+        private static string IpcResultDataMMFName   => "DS4Windows_IPCResultData.dat_"       + IpcInstanceSuffix;
+        private static string IpcResultDataEventName => "DS4Windows_IPCResultData_ReadyEvent_" + IpcInstanceSuffix;
         private EventWaitHandle threadComEvent = null;
         private Timer collectTimer;
         private static LoggerHolder logHolder;
@@ -130,26 +141,26 @@ namespace DS4WinWPF
             DS4Windows.Util.NtSetInformationProcess(Process.GetCurrentProcess().Handle,
                 DS4Windows.Util.PROCESS_INFORMATION_CLASS.ProcessPagePriority, ref pagePrio, 4);
 
-            // another instance is already running if TryOpenExisting returns true.
-            try
-            {
-                if (EventWaitHandleAcl.TryOpenExisting(SingleAppComEventName,
-                System.Security.AccessControl.EventWaitHandleRights.Synchronize |
-                System.Security.AccessControl.EventWaitHandleRights.Modify,
-                out EventWaitHandle tempComEvent))
-                {
-                    tempComEvent.Set();  // signal the other instance.
-                    tempComEvent.Close();
-
-                    runShutdown = false;
-                    Current.Shutdown();    // Quit temp instance
-                    return;
-                }
-            }
-            catch (System.UnauthorizedAccessException)
-            {
-                // Ignore exception
-            }
+            // Single-instance guard disabled — multiple instances allowed
+            // try
+            // {
+            //     if (EventWaitHandleAcl.TryOpenExisting(SingleAppComEventName,
+            //     System.Security.AccessControl.EventWaitHandleRights.Synchronize |
+            //     System.Security.AccessControl.EventWaitHandleRights.Modify,
+            //     out EventWaitHandle tempComEvent))
+            //     {
+            //         tempComEvent.Set();  // signal the other instance.
+            //         tempComEvent.Close();
+            //
+            //         runShutdown = false;
+            //         Current.Shutdown();    // Quit temp instance
+            //         return;
+            //     }
+            // }
+            // catch (System.UnauthorizedAccessException)
+            // {
+            //     // Ignore exception
+            // }
 
             // Allow sleep time durations less than 16 ms
             DS4Windows.Util.timeBeginPeriod(1);
@@ -452,7 +463,7 @@ namespace DS4WinWPF
                                 // This process owns the inter-process sync mutex obj. Let's proceed with creating the output MMF file and waiting for a result.
                                 bWaitResultData = true;
                                 CreateIPCResultDataMMF();
-                                ipcNotifyEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "DS4Windows_IPCResultData_ReadyEvent");
+                                ipcNotifyEvent = new EventWaitHandle(false, EventResetMode.AutoReset, IpcResultDataEventName);
                             }
                             else
                                 // If the mtx failed then something must be seriously wrong. Cannot do anything in that case because MMF file may be modified by concurrent processes.
@@ -569,7 +580,7 @@ namespace DS4WinWPF
                 {
                     byte[] buffer = ASCIIEncoding.ASCII.GetBytes(wndClassNameStr.ToString());
 
-                    ipcClassNameMMF = MemoryMappedFile.CreateNew("DS4Windows_IPCClassName.dat", 128);
+                    ipcClassNameMMF = MemoryMappedFile.CreateNew(IpcClassNameMMFName, 128);
                     MemoryMappedViewAccessor ipcClassNameMMA_Now = ipcClassNameMMF.CreateViewAccessor(0, buffer.Length);
                     ipcClassNameMMA_Now.WriteArray(0, buffer, 0, buffer.Length);
                     ipcClassNameMMA_Now?.Dispose();
@@ -590,7 +601,7 @@ namespace DS4WinWPF
             try
             {
                 byte[] buffer = new byte[128];
-                mmf = MemoryMappedFile.OpenExisting("DS4Windows_IPCClassName.dat");
+                mmf = MemoryMappedFile.OpenExisting(IpcClassNameMMFName);
                 mma = mmf.CreateViewAccessor(0, 128);
                 mma.ReadArray(0, buffer, 0, buffer.Length);
                 return ASCIIEncoding.ASCII.GetString(buffer);
@@ -616,7 +627,7 @@ namespace DS4WinWPF
 
             try
             {
-                ipcResultDataMMF = MemoryMappedFile.CreateNew("DS4Windows_IPCResultData.dat", 256);
+                ipcResultDataMMF = MemoryMappedFile.CreateNew(IpcResultDataMMFName, 256);
                 // The MMF file is alive as long this process holds the file handle open
             }
             catch (Exception)
@@ -662,10 +673,10 @@ namespace DS4WinWPF
           
             try
             {
-                ipcNotifyEvent = EventWaitHandle.OpenExisting("DS4Windows_IPCResultData_ReadyEvent");
+                ipcNotifyEvent = EventWaitHandle.OpenExisting(IpcResultDataEventName);
 
                 byte[] buffer = ASCIIEncoding.ASCII.GetBytes(dataStr);
-                mmf = MemoryMappedFile.OpenExisting("DS4Windows_IPCResultData.dat");
+                mmf = MemoryMappedFile.OpenExisting(IpcResultDataMMFName);
                 mma = mmf.CreateViewAccessor(0, 256);
                 mma.WriteArray(0, buffer, 0, (buffer.Length >= 256 ? 256 : buffer.Length));
             }
